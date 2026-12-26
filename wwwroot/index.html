@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AEROFLOW</title>
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top instrument header -->
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-icon" src="assets/icon.png" alt="" width="28" height="28" />
+        <span class="brand-name">AEROFLOW</span>
+        <span class="device-tag" id="deviceName">AORUS 17 XE4</span>
+      </div>
+
+      <div class="topbar-right">
+        <button class="status-pill" id="btnDiagnostics" type="button" title="Открыть диагностику WMI">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Подключение…</span>
+        </button>
+
+        <div class="auto-control" role="group" aria-label="Режим управления вентиляторами">
+          <span class="mode-label" id="modeLabel">АВТО</span>
+          <button
+            class="toggle-switch is-on"
+            id="autoToggle"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Переключить автоматический режим охлаждения"
+          >
+            <span class="toggle-track">
+              <span class="toggle-glow"></span>
+              <span class="toggle-thumb">
+                <span class="toggle-pip"></span>
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Non-blocking thermal / connection warning strip -->
+    <div class="alert-strip" id="alertStrip" hidden>
+      <svg class="alert-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M8 1.75L14.5 13.25H1.5L8 1.75Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+        <path d="M8 6.25V9.25" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+        <circle cx="8" cy="11.4" r="0.8" fill="currentColor" />
+      </svg>
+      <span id="alertMessage"></span>
+      <button class="alert-action" id="alertAction" type="button">В Авто</button>
+    </div>
+
+    <!-- Main cockpit split -->
+    <main class="cockpit">
+      <!-- Left: Dual-Turbine Aero Stage + Throttle Rail -->
+      <section class="stage-pane" aria-label="Вентиляторы и управление скоростью">
+        <div class="turbines-grid">
+          <div class="turbine-unit">
+            <div class="turbine-frame">
+              <canvas id="fanCanvasCpu" class="turbine-canvas" aria-label="Визуализация вентилятора процессора"></canvas>
+            </div>
+            <div class="turbine-meta">
+              <div class="turbine-role">CPU ВЕНТИЛЯТОР</div>
+              <div class="turbine-readout">
+                <span class="turbine-rpm" id="fan1Rpm">—</span>
+                <span class="turbine-unit-lbl">об/мин</span>
+              </div>
+              <div class="turbine-duty" id="fan1Duty">0%</div>
+            </div>
+          </div>
+
+          <div class="turbine-divider" aria-hidden="true"></div>
+
+          <div class="turbine-unit">
+            <div class="turbine-frame">
+              <canvas id="fanCanvasGpu" class="turbine-canvas" aria-label="Визуализация вентилятора видеокарты"></canvas>
+            </div>
+            <div class="turbine-meta">
+              <div class="turbine-role">GPU ВЕНТИЛЯТОР</div>
+              <div class="turbine-readout">
+                <span class="turbine-rpm" id="fan2Rpm">—</span>
+                <span class="turbine-unit-lbl">об/мин</span>
+              </div>
+              <div class="turbine-duty" id="fan2Duty">0%</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Precision throttle control rail -->
+        <div class="throttle-section">
+          <div class="throttle-head">
+            <div class="throttle-title-wrap">
+              <span class="throttle-title">Скорость обдува</span>
+              <span class="throttle-mode-hint" id="throttleHint">Авто-кривая управляет оборотами</span>
+            </div>
+            <div class="throttle-value-wrap">
+              <span class="throttle-value" id="speedValue">45</span>
+              <span class="throttle-pct">%</span>
+            </div>
+          </div>
+
+          <div class="slider-shell" id="sliderShell">
+            <div class="slider-track-bg">
+              <div class="slider-fill" id="sliderFill"></div>
+            </div>
+            <input
+              type="range"
+              id="speedSlider"
+              class="speed-slider"
+              min="0"
+              max="100"
+              step="1"
+              value="45"
+              aria-label="Скорость вентиляторов в процентах"
+            />
+            <div class="slider-ticks" aria-hidden="true">
+              <span>0%</span>
+              <span>25%</span>
+              <span>50%</span>
+              <span>75%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <div class="preset-row">
+            <div class="preset-group" id="autoPresets" role="group" aria-label="Профили авто-режима">
+              <span class="preset-group-label">Профиль авто</span>
+              <button class="chip" data-profile="quiet" type="button">Тихий</button>
+              <button class="chip is-active" data-profile="balanced" type="button">Баланс</button>
+              <button class="chip" data-profile="turbo" type="button">Турбо</button>
+              <button class="chip" id="btnBiosAuto" data-strategy="bios" type="button">BIOS</button>
+            </div>
+
+            <div class="preset-group" role="group" aria-label="Быстрые значения скорости">
+              <span class="preset-group-label">Фикс</span>
+              <button class="chip chip-num" data-speed="25" type="button">25%</button>
+              <button class="chip chip-num" data-speed="55" type="button">55%</button>
+              <button class="chip chip-num" data-speed="80" type="button">80%</button>
+              <button class="chip chip-num" data-speed="100" type="button">100%</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Live Thermal & Memory Telemetry -->
+      <aside class="telemetry-pane" aria-label="Статистика температур и памяти">
+        <div class="metric-row" id="rowCpu">
+          <div class="metric-head">
+            <div>
+              <div class="metric-name">Процессор</div>
+              <div class="metric-sub" id="cpuModel">Intel Core i7-12700H</div>
+            </div>
+            <div class="metric-temp-wrap">
+              <span class="metric-temp" id="cpuTemp">—</span>
+              <span class="metric-deg">°C</span>
+            </div>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="cpuTempBar"></div>
+          </div>
+          <div class="metric-foot">
+            <span>Нагрузка <strong id="cpuLoad">—%</strong></span>
+            <span id="cpuExtra">WMI датчик</span>
+          </div>
+        </div>
+
+        <div class="metric-row" id="rowGpu">
+          <div class="metric-head">
+            <div>
+              <div class="metric-name">Видеокарта</div>
+              <div class="metric-sub" id="gpuModel">RTX 3070 Ti Laptop</div>
+            </div>
+            <div class="metric-temp-wrap">
+              <span class="metric-temp" id="gpuTemp">—</span>
+              <span class="metric-deg">°C</span>
+            </div>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="gpuTempBar"></div>
+          </div>
+          <div class="metric-foot">
+            <span>Нагрузка <strong id="gpuLoad">—%</strong></span>
+            <span><strong id="gpuPower">— Вт</strong> · VRAM <strong id="gpuVram">—</strong></span>
+          </div>
+        </div>
+
+        <div class="metric-row" id="rowRam">
+          <div class="metric-head">
+            <div>
+              <div class="metric-name">Оперативная память</div>
+              <div class="metric-sub">DDR4-3200 · Двухканальная</div>
+            </div>
+            <div class="metric-temp-wrap">
+              <span class="metric-temp metric-temp-neutral" id="ramPct">—</span>
+              <span class="metric-deg">%</span>
+            </div>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill bar-fill-ram" id="ramBar"></div>
+          </div>
+          <div class="metric-foot">
+            <span>Занято <strong id="ramUsed">— ГБ</strong></span>
+            <span>Всего <strong id="ramTotal">— ГБ</strong></span>
+          </div>
+        </div>
+
+        <!-- Secondary thermals + Live Auto Curve -->
+        <div class="curve-section">
+          <div class="curve-head">
+            <span class="curve-title">Кривая охлаждения</span>
+            <span class="curve-meta" id="curveMeta">Пик: — °C</span>
+          </div>
+          <svg id="curveSvg" class="curve-svg" viewBox="0 0 320 112" aria-label="График зависимости скорости от температуры">
+            <defs>
+              <linearGradient id="curveAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#5CE1E6" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#5CE1E6" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <g class="curve-grid">
+              <line x1="28" y1="16" x2="310" y2="16" />
+              <line x1="28" y1="52" x2="310" y2="52" />
+              <line x1="28" y1="88" x2="310" y2="88" />
+              <line x1="28" y1="16" x2="28" y2="88" />
+              <line x1="122" y1="16" x2="122" y2="88" />
+              <line x1="216" y1="16" x2="216" y2="88" />
+              <line x1="310" y1="16" x2="310" y2="88" />
+            </g>
+            <g class="curve-labels">
+              <text x="22" y="20" text-anchor="end">100</text>
+              <text x="22" y="56" text-anchor="end">50</text>
+              <text x="22" y="92" text-anchor="end">0</text>
+              <text x="28" y="105" text-anchor="start">30°</text>
+              <text x="122" y="105" text-anchor="middle">53°</text>
+              <text x="216" y="105" text-anchor="middle">76°</text>
+              <text x="310" y="105" text-anchor="end">100°</text>
+            </g>
+            <path id="curveArea" fill="url(#curveAreaGrad)" d="" />
+            <path id="curveLine" class="curve-line" d="" />
+            <line id="curveCrossX" class="curve-cross" x1="100" y1="16" x2="100" y2="88" />
+            <circle id="curveDotOuter" class="curve-dot-outer" cx="100" cy="56" r="7" />
+            <circle id="curveDot" class="curve-dot" cx="100" cy="56" r="3.6" />
+          </svg>
+          <div class="extra-sensors" id="extraSensors">
+            <span>Thermal 1: <strong id="th1">—</strong></span>
+            <span>Thermal 2: <strong id="th2">—</strong></span>
+            <span>Thermal 3: <strong id="th3">—</strong></span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Slide-over WMI Diagnostics & Calibration Drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <aside class="drawer" id="diagDrawer" aria-label="Диагностика и калибровка WMI" aria-hidden="true">
+      <div class="drawer-head">
+        <div>
+          <div class="drawer-title">Диагностика GB_WMIACPI</div>
+          <div class="drawer-sub">Нативное управление EC · AORUS 17 XE4</div>
+        </div>
+        <button class="drawer-close" id="btnCloseDrawer" type="button" aria-label="Закрыть диагностику">
+          <svg viewBox="0 0 16 16" fill="none"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="diag-grid">
+          <div class="diag-item"><span>Права администратора</span><strong id="dElevated">—</strong></div>
+          <div class="diag-item"><span>Статус WMI</span><strong id="dWmiStatus">—</strong></div>
+          <div class="diag-item"><span>Raw CPU Duty</span><strong id="dRawCpuDuty">—</strong></div>
+          <div class="diag-item"><span>Raw GPU Duty</span><strong id="dRawGpuDuty">—</strong></div>
+          <div class="diag-item"><span>Raw Auto / Fixed</span><strong id="dAutoFixed">—</strong></div>
+          <div class="diag-item"><span>Raw Fixed Speed</span><strong id="dFixedSpeed">—</strong></div>
+          <div class="diag-item"><span>RPM 1 / RPM 2</span><strong id="dRpm12">—</strong></div>
+          <div class="diag-item"><span>RPM 3 / RPM 4</span><strong id="dRpm34">—</strong></div>
+          <div class="diag-item"><span>Отправлено (raw)</span><strong id="dAppliedRaw">—</strong></div>
+          <div class="diag-item"><span>GPU Temp (WMI)</span><strong id="dGpuWmi">—</strong></div>
+        </div>
+
+        <div class="diag-error" id="dErrorBox" hidden></div>
+
+        <div class="diag-control-block">
+          <div class="diag-label">Шкала скважности (EC Duty Scale)</div>
+          <div class="seg-group" id="scaleGroup">
+            <button class="seg is-active" data-scale="229" type="button">0–229</button>
+            <button class="seg" data-scale="255" type="button">0–255</button>
+            <button class="seg" data-scale="100" type="button">0–100</button>
+          </div>
+          <div class="diag-help">Для AORUS 17 XE4 стандарт — <strong>0–229</strong> (0xE5). Если на 100% обороты ниже максимума, переключи на 0–255.</div>
+        </div>
+
+        <div class="diag-control-block">
+          <div class="diag-label">Метод записи скорости</div>
+          <div class="seg-group" id="methodGroup">
+            <button class="seg is-active" data-method="fixed" type="button">Fixed Speed</button>
+            <button class="seg" data-method="dual" type="button">Dual Duty</button>
+          </div>
+          <div class="diag-help"><strong>Fixed Speed</strong> вызывает SetFixedFanSpeed. <strong>Dual Duty</strong> дополнительно пишет SetFanSpeed + SetGPUFanDuty.</div>
+        </div>
+
+        <label class="diag-check">
+          <input type="checkbox" id="chkRestoreAuto" checked />
+          <span>Возвращать вентиляторы в BIOS Авто при закрытии</span>
+        </label>
+
+        <div class="drawer-actions">
+          <button class="btn-secondary" id="btnReconnect" type="button">Переподключить WMI</button>
+          <button class="btn-secondary" id="btnResetBios" type="button">Сброс в BIOS Авто</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
