@@ -71,6 +71,73 @@ public sealed class MainForm : Form
         }
     }
 
+    private static string? ResolveOrExtractWwwRoot()
+    {
+        string localWwwRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        if (File.Exists(Path.Combine(localWwwRoot, "index.html")))
+            return localWwwRoot;
+
+        var asm = Assembly.GetExecutingAssembly();
+        const string prefix = "wwwroot/";
+        var resourceNames = asm.GetManifestResourceNames()
+            .Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (resourceNames.Length == 0)
+            return null;
+
+        string targetDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AEROFLOW",
+            "wwwroot"
+        );
+        Directory.CreateDirectory(targetDir);
+
+        string versionStamp = asm.ManifestModule.ModuleVersionId.ToString("N");
+        string stampFile = Path.Combine(targetDir, ".version");
+
+        bool needsExtract = !File.Exists(stampFile)
+            || !string.Equals(File.ReadAllText(stampFile).Trim(), versionStamp, StringComparison.Ordinal);
+
+        if (!needsExtract)
+        {
+            foreach (string resName in resourceNames)
+            {
+                string relativePath = resName[prefix.Length..].Replace('/', Path.DirectorySeparatorChar);
+                if (!File.Exists(Path.Combine(targetDir, relativePath)))
+                {
+                    needsExtract = true;
+                    break;
+                }
+            }
+        }
+
+        if (needsExtract)
+        {
+            string fullTargetRoot = Path.GetFullPath(targetDir) + Path.DirectorySeparatorChar;
+            foreach (string resName in resourceNames)
+            {
+                string relativePath = resName[prefix.Length..].Replace('/', Path.DirectorySeparatorChar);
+                string destPath = Path.GetFullPath(Path.Combine(targetDir, relativePath));
+                if (!destPath.StartsWith(fullTargetRoot, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string? destDir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(destDir))
+                    Directory.CreateDirectory(destDir);
+
+                using var src = asm.GetManifestResourceStream(resName);
+                if (src == null) continue;
+                using var dst = File.Create(destPath);
+                src.CopyTo(dst);
+            }
+
+            File.WriteAllText(stampFile, versionStamp);
+        }
+
+        return File.Exists(Path.Combine(targetDir, "index.html")) ? targetDir : null;
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -121,11 +188,11 @@ public sealed class MainForm : Form
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
 
-            string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-            if (!Directory.Exists(wwwroot))
+            string? wwwroot = ResolveOrExtractWwwRoot();
+            if (string.IsNullOrEmpty(wwwroot) || !Directory.Exists(wwwroot))
             {
                 MessageBox.Show(
-                    $"Не найдена папка интерфейса:\n{wwwroot}",
+                    "Не удалось подготовить файлы интерфейса AEROFLOW.",
                     "AEROFLOW",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
